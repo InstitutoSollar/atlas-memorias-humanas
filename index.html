@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atlas das Memórias Humanas</title>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOZ: atlas de trabalho, sóbrio; o terreno é o protagonista.
+   IDEIA: uma prancha cartográfica vista do alto, com uma régua do tempo embaixo.
+   IMAGEM: a fotografia aérea da Terra; onde não há dado, ela fica apagada.
+   COR E TIPO: tinta escura translúcida; Fraunces no título e no ano, Inter no resto.
+   LAYOUT: mapa em tela cheia; painel à esquerda; régua do tempo na base. */
+:root{--tinta:rgba(12,18,22,.84);--tinta-forte:rgba(12,18,22,.95);--papel:#f3efe6;--suave:#b9c2c6;--acento:#e9b44c;--linha:rgba(255,255,255,.14)}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0b1114;color:var(--papel);font:15px/1.5 Inter,system-ui,sans-serif}
+#mapa{position:fixed;inset:0}
+button{font:inherit;color:inherit}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acento);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+.prancha{position:fixed;top:16px;left:16px;width:min(330px,calc(100vw - 92px));max-height:calc(100vh - 256px);overflow:auto;background:var(--tinta);backdrop-filter:blur(8px);border-radius:10px;padding:16px 18px;z-index:3}
+.prancha h1{font:500 22px/1.1 Fraunces,Georgia,serif;margin:0 0 4px}
+.prancha .sub{color:var(--suave);font-size:13px;margin:0}
+.bloco{margin-top:14px;border-top:1px solid var(--linha);padding-top:12px}
+.bloco h2{font-size:13px;font-weight:600;margin:0 0 8px}
+.camada{display:flex;gap:10px;align-items:flex-start;font-size:14px;cursor:pointer}
+.camada input{width:18px;height:18px;margin:2px 0 0;accent-color:var(--acento);flex:none}
+.camada small{display:block;color:var(--suave);font-size:12.5px}
+.legenda{list-style:none;margin:10px 0 0;padding:0;font-size:13px;color:var(--suave);display:grid;gap:6px}
+.legenda li{display:flex;gap:10px;align-items:center}
+.legenda i{flex:none;width:26px;height:14px;border-radius:3px}
+.l-dado{background:linear-gradient(135deg,#6e8f6a,#8aa3b5)}
+.l-apagado{background:#1a1f22;border:1px solid #333}
+.l-firme{border-top:2px solid #f3efe6;height:0!important;border-radius:0!important}
+.l-aprox{border-top:2px dashed #f3efe6;height:0!important;border-radius:0!important}
+.nota{font-size:12.5px;color:var(--suave);margin:10px 0 0}
+.nota a{color:var(--papel)}
+.ficha h3{font:500 19px/1.2 Fraunces,Georgia,serif;margin:0}
+.ficha dl{margin:8px 0 0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+.ficha dt{color:var(--suave)}.ficha dd{margin:0}
+.vazio{color:var(--suave);font-size:13px;margin:0}
+
+.botoes{position:fixed;right:16px;top:16px;display:flex;flex-direction:column;gap:8px;z-index:3}
+.botoes button,.regua button{border:0;border-radius:8px;background:var(--tinta);cursor:pointer}
+.botoes button{width:44px;height:44px;font-size:20px}
+.botoes button:hover,.botoes button[aria-pressed=true]{background:var(--tinta-forte);color:var(--acento)}
+
+.regua{position:fixed;left:16px;right:16px;bottom:16px;background:var(--tinta);backdrop-filter:blur(8px);border-radius:10px;padding:12px 18px 10px;z-index:3}
+.topo{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 16px}
+.ano{font:500 34px/1 Fraunces,Georgia,serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+.recorte{font-size:13px;color:var(--suave)}
+.recorte b{color:var(--papel);font-weight:600}
+.passos{margin-left:auto;display:flex;gap:6px}
+.passos button{height:36px;padding:0 12px;background:rgba(255,255,255,.08);font-size:13px;white-space:nowrap}
+.passos button:hover{color:var(--acento)}
+.calendarios{font-size:12.5px;color:var(--suave);margin:6px 0 4px;font-variant-numeric:tabular-nums}
+.calendarios span{white-space:nowrap}
+.trilho{position:relative;height:44px}
+.trilho input{position:absolute;left:0;right:0;top:12px;width:100%;margin:0;accent-color:var(--acento);height:20px;background:transparent}
+.marcas{position:absolute;left:9px;right:9px;top:4px;height:8px;pointer-events:none}
+.marcas i{position:absolute;top:0;width:1px;height:8px;background:rgba(243,239,230,.55)}
+.eras{position:relative;height:52px;margin:0 9px}
+.eras button{position:absolute;top:0;transform:translateX(-50%);font-size:11.5px;padding:3px 7px;background:rgba(233,180,76,.16);color:var(--papel);white-space:nowrap;border-radius:6px}
+.eras button:hover{background:rgba(233,180,76,.34)}
+.eras button::before{content:"";position:absolute;left:50%;bottom:100%;height:6px;border-left:1px solid var(--acento)}
+.escala{position:relative;height:16px;font-size:11.5px;color:var(--suave);margin:0 9px}
+.escala span{position:absolute;transform:translateX(-50%);white-space:nowrap}.escala span:first-child{transform:none}.escala span:last-child{transform:translateX(-100%)}
+.carregando{position:fixed;left:50%;top:16px;transform:translateX(-50%);background:var(--tinta-forte);border-radius:8px;padding:8px 14px;font-size:13px;z-index:4;display:none}
+.carregando.on{display:block}
+.dica-mapa{position:fixed;pointer-events:none;background:var(--tinta-forte);border-radius:6px;padding:4px 8px;font-size:12.5px;z-index:4;display:none;white-space:nowrap}
+.maplibregl-ctrl-attrib{font-size:11px}
+.maplibregl-ctrl-bottom-right,.maplibregl-ctrl-bottom-left{bottom:216px}
+@media (max-width:700px){.prancha{max-height:38vh;padding:12px 14px}.prancha h1{font-size:19px}.ano{font-size:26px}.eras button{font-size:10.5px;padding:2px 5px}.passos{margin-left:0}.regua{left:8px;right:8px;bottom:8px;padding:10px 12px 8px}}
+</style>
+</head>
+<body>
+<div id="mapa" role="region" aria-label="Mapa aéreo do mundo com divisões políticas históricas"></div>
+
+<aside class="prancha">
+  <h1>Atlas das Memórias Humanas</h1>
+  <p class="sub">Território: divisões políticas de 3000 a.C. até hoje.</p>
+
+  <div class="bloco">
+    <h2>Camadas</h2>
+    <label class="camada"><input type="checkbox" id="camada-divisoes" checked>
+      <div>Divisões políticas por época<small id="contagem">Carregando…</small></div></label>
+    <ul class="legenda">
+      <li><i class="l-dado"></i>Território com dado nesta época</li>
+      <li><i class="l-apagado"></i>Sem dado nesta época (apagado)</li>
+      <li><i class="l-firme"></i>Fronteira mais precisa</li>
+      <li><i class="l-aprox"></i>Fronteira aproximada</li>
+    </ul>
+    <p class="nota">Fonte: projeto aberto <a href="https://github.com/aourednik/historical-basemaps" target="_blank" rel="noopener">historical-basemaps</a> (A. Ourednik e colaboradores), licença GPL-3.0. É um trabalho em andamento: as fronteiras são aproximações e devem ser conferidas antes de uso acadêmico. Nomes traduzidos pelo Atlas; os sem tradução aparecem como na fonte.</p>
+  </div>
+
+  <div class="bloco ficha" id="ficha">
+    <p class="vazio">Clique num território para ver de quem era.</p>
+  </div>
+</aside>
+
+<div class="botoes" aria-label="Controles do mapa">
+  <button id="mais" aria-label="Aproximar" title="Aproximar">+</button>
+  <button id="menos" aria-label="Afastar" title="Afastar">−</button>
+  <button id="viajar" aria-label="Viajar para o leste" aria-pressed="false" title="Viajar para o leste sem parar">→</button>
+</div>
+
+<section class="regua" aria-label="Régua do tempo">
+  <div class="topo">
+    <div class="ano" id="ano">1500 d.C.</div>
+    <div class="recorte" id="recorte">—</div>
+    <div class="passos">
+      <button id="anterior" title="Recorte anterior da fonte">◀ Recorte anterior</button>
+      <button id="proximo" title="Próximo recorte da fonte">Próximo recorte ▶</button>
+      <button id="hoje">Hoje</button>
+    </div>
+  </div>
+  <div class="calendarios" id="calendarios"></div>
+  <div class="trilho">
+    <div class="marcas" id="marcas" aria-hidden="true"></div>
+    <input type="range" id="tempo" min="-3000" max="2026" step="1" value="1500" aria-label="Ano">
+  </div>
+  <div class="eras" id="eras"></div>
+  <div class="escala" id="escala"></div>
+</section>
+
+<div class="carregando" id="carregando">Carregando fronteiras…</div>
+<div class="dica-mapa" id="dica-mapa"></div>
+
+<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/polygon-clipping@0.15.7/dist/polygon-clipping.umd.min.js"></script>
+<script>
+{
+  const INICIO = -3000, FIM = 2026;
+
+  // Imagem aérea: a primeira é aberta (CC BY 4.0); a segunda só entra se a primeira falhar.
+  const FONTES = [
+    {tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], max:14,
+     credito:'<a href="https://s2maps.eu" target="_blank" rel="noopener">Sentinel-2 cloudless – s2maps.eu</a> por EOX (dados modificados do Copernicus Sentinel 2016), CC BY 4.0'},
+    {tiles:['https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}'], max:18,
+     credito:'Imagens: Esri, Maxar, Earthstar Geographics'}
+  ];
+
+  // Fronteiras históricas: lidas direto da fonte aberta, numa versão fixa (não guardamos cópia).
+  const BASE = 'https://cdn.jsdelivr.net/gh/aourednik/historical-basemaps@2bc211ee968eef5706857a171e68c199ae47c80f/geojson/';
+  const RECORTES = [-3000,-2000,-1500,-1000,-700,-500,-400,-323,-300,-200,-100,-1,100,200,300,400,500,600,700,800,900,1000,1100,1200,1279,1300,1400,1492,1500,1530,1600,1650,1700,1715,1783,1800,1815,1871,1872,1873,1878,1879,1880,1900,1914,1920,1930,1938,1945,1960,1994,2000,2010,2012];
+  const arquivo = r => BASE + (r < 0 ? 'world_bc' + (-r) : 'world_' + r) + '.geojson';
+
+  // Outros calendários: cada um é também um recorte de tempo (marco inicial na régua).
+  const ERAS = [
+    {ano:-543, rotulo:'Era Budista', titulo:'Início da Era Budista (543 a.C.)'},
+    {ano:-57,  linha:1, rotulo:'Vikram Samvat', titulo:'Início do calendário hindu Vikram Samvat (57 a.C.)'},
+    {ano:1,    rotulo:'Era Cristã', titulo:'Ano 1 do calendário cristão'},
+    {ano:622,  linha:1, rotulo:'Hégira', titulo:'Hégira: início do calendário islâmico (622 d.C.)'}
+  ];
+
+  const fmtAno = y => y < 0 ? `${-y} a.C.` : `${y} d.C.`;
+  const astro = y => y < 0 ? y + 1 : y;           // sem ano zero
+  function calendarios(y) {
+    const a = astro(y), partes = [];
+    partes.push(`Judaico: ${a + 3760}`);
+    const be = a + 543; partes.push(be >= 1 ? `Budista: ${be}` : 'Budista: antes da era');
+    const vs = a + 57;  partes.push(vs >= 1 ? `Hindu (Vikram Samvat): ${vs}` : 'Hindu (Vikram Samvat): antes da era');
+    partes.push(y >= 622 ? `Islâmico: ${Math.floor((y - 622) * 33 / 32) + 1} H (aprox.)` : 'Islâmico: antes da Hégira');
+    return partes;
+  }
+
+  let NOMES = {};
+  const pt = n => n && NOMES[n] ? NOMES[n] : n;
+
+  // ---------- mapa ----------
+  const estilo = f => ({
+    version:8,
+    sources:{aerea:{type:'raster', tiles:f.tiles, tileSize:256, maxzoom:f.max, attribution:f.credito}},
+    layers:[{id:'fundo', type:'background', paint:{'background-color':'#0b1114'}},
+            {id:'aerea', type:'raster', source:'aerea'}]
+  });
+  const mapa = new maplibregl.Map({
+    container:'mapa', style:estilo(FONTES[0]),
+    center:[30, 25], zoom:1.8, minZoom:1, maxZoom:18,
+    renderWorldCopies:true, pitchWithRotate:false, dragRotate:false, maxPitch:0,
+    attributionControl:{compact:true}, scrollZoom:false
+  });
+  mapa.touchZoomRotate.disableRotation();
+  mapa.keyboard.disableRotation();
+  mapa.addControl(new maplibregl.ScaleControl({unit:'metric'}), 'bottom-right');
+
+  let falhas = 0, trocou = false;
+  mapa.on('error', e => {
+    if (trocou || e.sourceId !== 'aerea') return;
+    if (++falhas >= 4) { trocou = true; mapa.setStyle(estilo(FONTES[1])); mapa.once('style.load', montarCamadas); }
+  });
+
+  // Rolagem move o mapa; Ctrl + rolagem ou pinça aproxima.
+  mapa.getCanvasContainer().addEventListener('wheel', ev => {
+    ev.preventDefault(); parar();
+    if (ev.ctrlKey || ev.metaKey) {
+      mapa.easeTo({zoom:mapa.getZoom() - ev.deltaY * 0.01, around:mapa.unproject([ev.offsetX, ev.offsetY]), duration:0});
+      return;
+    }
+    const f = ev.deltaMode === 1 ? 16 : 1;
+    const dx = (Math.abs(ev.deltaX) > Math.abs(ev.deltaY) ? ev.deltaX : ev.deltaY + ev.deltaX) * f;
+    const dy = Math.abs(ev.deltaX) > 0 ? ev.deltaY * f : 0;
+    mapa.panBy([dx, dy], {duration:0});
+  }, {passive:false});
+  document.getElementById('mais').onclick = () => mapa.zoomIn();
+  document.getElementById('menos').onclick = () => mapa.zoomOut();
+
+  const botaoViajar = document.getElementById('viajar');
+  let quadro = null, ultimo = 0;
+  const passo = t => { const dt = ultimo ? Math.min(t - ultimo, 50) : 16; ultimo = t; mapa.panBy([dt * 0.12, 0], {duration:0}); quadro = requestAnimationFrame(passo); };
+  function parar(){ if (quadro) { cancelAnimationFrame(quadro); quadro = null; ultimo = 0; botaoViajar.setAttribute('aria-pressed','false'); } }
+  botaoViajar.onclick = () => { if (quadro) return parar(); botaoViajar.setAttribute('aria-pressed','true'); quadro = requestAnimationFrame(passo); };
+  mapa.on('mousedown', parar); mapa.on('touchstart', parar);
+
+  // ---------- camadas de território ----------
+  const vazio = {type:'FeatureCollection', features:[]};
+  const CORES = ['#c98b5a','#7fa37a','#7b9cc4','#c4a24f','#b07aa8','#5fa8a0','#c56f6f','#9a8fd0','#8fb35a','#d08fb0'];
+  const cor = s => { let h = 0; for (const c of String(s)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return CORES[h % CORES.length]; };
+  let atual = {terr:vazio, masc:vazio};
+
+  function montarCamadas() {
+    if (mapa.getSource('territorios')) return;
+    mapa.addSource('mascara', {type:'geojson', data:atual.masc});
+    mapa.addSource('territorios', {type:'geojson', data:atual.terr, promoteId:'uid'});
+    mapa.addLayer({id:'mascara', type:'fill', source:'mascara', paint:{'fill-color':'#05080a','fill-opacity':0.68}});
+    mapa.addLayer({id:'terr-preenchimento', type:'fill', source:'territorios',
+      paint:{'fill-color':['get','cor'], 'fill-opacity':['case',['boolean',['feature-state','sel'],false],0.45,['boolean',['feature-state','sobre'],false],0.32,0.16]}});
+    mapa.addLayer({id:'terr-aprox', type:'line', source:'territorios', filter:['<',['get','prec'],2],
+      paint:{'line-color':'#f3efe6','line-opacity':0.75,'line-width':1,'line-dasharray':[3,2]}});
+    mapa.addLayer({id:'terr-firme', type:'line', source:'territorios', filter:['>=',['get','prec'],2],
+      paint:{'line-color':'#f3efe6','line-opacity':0.9,'line-width':1.2}});
+    aplicarVisibilidade();
+  }
+  mapa.on('load', montarCamadas);
+
+  function aplicarVisibilidade() {
+    const v = document.getElementById('camada-divisoes').checked ? 'visible' : 'none';
+    for (const id of ['mascara','terr-preenchimento','terr-aprox','terr-firme']) if (mapa.getLayer(id)) mapa.setLayoutProperty(id, 'visibility', v);
+  }
+  document.getElementById('camada-divisoes').onchange = aplicarVisibilidade;
+
+  // Máscara: o mundo inteiro menos os territórios com dado = área apagada.
+  function calcularMascara(fc) {
+    const polys = [];
+    for (const f of fc.features) {
+      const g = f.geometry; if (!g) continue;
+      if (g.type === 'Polygon') polys.push(g.coordinates);
+      else if (g.type === 'MultiPolygon') polys.push(...g.coordinates);
+    }
+    const mundo = [[[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]]];
+    const arred = rings => rings.map(r => r.map(([x, y]) => [Math.round(x * 1e4) / 1e4, Math.round(y * 1e4) / 1e4]));
+    const embrulha = r => ({type:'FeatureCollection', features:[{type:'Feature', properties:{}, geometry:{type:'MultiPolygon', coordinates:r}}]});
+    try { return embrulha(polygonClipping.difference(mundo, ...polys)); } catch (e) {}
+    const ps = polys.map(arred);
+    try { return embrulha(polygonClipping.difference(mundo, ...ps)); } catch (e) {}
+    let r = mundo;
+    for (const p of ps) { try { r = polygonClipping.difference(r, p); } catch (e) {} }
+    return embrulha(r);
+  }
+
+  const cache = new Map();
+  async function carregar(r) {
+    if (cache.has(r)) return cache.get(r);
+    const resp = await fetch(arquivo(r));
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const fc = await resp.json();
+    fc.features = fc.features.filter(f => f.geometry);
+    fc.features.forEach((f, i) => {
+      const p = f.properties || (f.properties = {});
+      p.uid = i + 1;
+      p.nome_fonte = p.NAME || p.name || '';
+      p.nome = pt(p.nome_fonte) || 'Sem nome na fonte';
+      p.traduzido = !!NOMES[p.nome_fonte];
+      p.prec = Number(p.BORDERPRECISION) || 1;
+      p.cor = cor(p.SUBJECTO || p.nome_fonte || i);
+    });
+    const dado = {terr:fc, masc:calcularMascara(fc)};
+    cache.set(r, dado);
+    return dado;
+  }
+
+  // ---------- régua do tempo ----------
+  const tempo = document.getElementById('tempo');
+  const pos = y => ((y - INICIO) / (FIM - INICIO)) * 100;
+  document.getElementById('marcas').innerHTML = RECORTES.map(r => `<i style="left:${pos(r)}%" title="Recorte ${fmtAno(r)}"></i>`).join('');
+  document.getElementById('escala').innerHTML = [-3000,-2000,-1000,1,1000,2026].map(y => `<span style="left:${pos(y)}%">${y === 2026 ? 'Hoje' : fmtAno(y)}</span>`).join('');
+  const eras = document.getElementById('eras');
+  for (const e of ERAS) {
+    const b = document.createElement('button');
+    b.style.left = pos(e.ano) + '%'; b.style.top = (e.linha ? 26 : 0) + 'px'; b.textContent = e.rotulo; b.title = e.titulo;
+    b.onclick = () => irPara(e.ano);
+    eras.append(b);
+  }
+
+  const recorteDe = y => { let r = RECORTES[0]; for (const x of RECORTES) if (x <= y) r = x; return r; };
+  let recorteAtual = null, pedido = 0;
+
+  async function irPara(y) {
+    y = Math.max(INICIO, Math.min(FIM, Math.round(y))); if (y === 0) y = 1;
+    tempo.value = y;
+    document.getElementById('ano').textContent = fmtAno(y);
+    document.getElementById('calendarios').innerHTML = calendarios(y).map(t => `<span>${t}</span>`).join(' · ');
+    const r = recorteDe(y);
+    const rec = document.getElementById('recorte');
+    rec.innerHTML = '';
+    const b = document.createElement('b'); b.textContent = fmtAno(r);
+    rec.append('Fronteiras do recorte de ', b, r === y ? '' : (y > 2012 ? ' (o mais recente da fonte)' : ' (o mais próximo anterior)'));
+    if (r === recorteAtual) return;
+    recorteAtual = r;
+    const meu = ++pedido;
+    const aviso = document.getElementById('carregando');
+    aviso.classList.add('on');
+    try {
+      const dado = await carregar(r);
+      if (meu !== pedido) return;
+      atual = dado;
+      limparSelecao();
+      if (mapa.getSource('territorios')) mapa.removeFeatureState({source:'territorios'});
+      if (mapa.getSource('territorios')) { mapa.getSource('territorios').setData(dado.terr); mapa.getSource('mascara').setData(dado.masc); }
+      const n = dado.terr.features.length;
+      document.getElementById('contagem').textContent = `${n} territórios no recorte de ${fmtAno(r)}`;
+    } catch (e) {
+      if (meu === pedido) document.getElementById('contagem').textContent = 'Não foi possível carregar este recorte agora.';
+      recorteAtual = null;
+    } finally { if (meu === pedido) aviso.classList.remove('on'); }
+  }
+
+  tempo.addEventListener('input', () => irPara(+tempo.value));
+  document.getElementById('anterior').onclick = () => {
+    const y = +tempo.value, ant = [...RECORTES].reverse().find(r => r < recorteDe(y)); irPara(ant ?? RECORTES[0]);
+  };
+  document.getElementById('proximo').onclick = () => {
+    const y = +tempo.value, prox = RECORTES.find(r => r > y); irPara(prox ?? FIM);
+  };
+  document.getElementById('hoje').onclick = () => irPara(FIM);
+
+  // ---------- seleção e ficha ----------
+  const ficha = document.getElementById('ficha');
+  const dicaMapa = document.getElementById('dica-mapa');
+  const PREC = {1:'aproximada', 2:'moderadamente precisa', 3:'definida por lei internacional'};
+  let sobre = null, sel = null;
+  const estado = (id, k, v) => { if (id != null && mapa.getSource('territorios')) mapa.setFeatureState({source:'territorios', id}, {[k]:v}); };
+  function limparSelecao() {
+    sel = null; sobre = null; dicaMapa.style.display = 'none';
+    ficha.innerHTML = '<p class="vazio">Clique num território para ver de quem era.</p>';
+  }
+
+  mapa.on('mousemove', 'terr-preenchimento', e => {
+    const f = e.features[0]; if (!f) return;
+    mapa.getCanvas().style.cursor = 'pointer';
+    if (sobre !== f.id) { estado(sobre, 'sobre', false); sobre = f.id; estado(sobre, 'sobre', true); }
+    dicaMapa.textContent = f.properties.nome;
+    dicaMapa.style.display = 'block';
+    dicaMapa.style.left = (e.originalEvent.clientX + 14) + 'px';
+    dicaMapa.style.top = (e.originalEvent.clientY + 14) + 'px';
+  });
+  mapa.on('mouseleave', 'terr-preenchimento', () => {
+    mapa.getCanvas().style.cursor = ''; estado(sobre, 'sobre', false); sobre = null; dicaMapa.style.display = 'none';
+  });
+  mapa.on('click', 'terr-preenchimento', e => {
+    const f = e.features[0]; if (!f) return;
+    estado(sel, 'sel', false); sel = f.id; estado(sel, 'sel', true);
+    const p = f.properties;
+    ficha.innerHTML = '';
+    const h = document.createElement('h3'); h.textContent = p.nome;
+    const dl = document.createElement('dl');
+    const linha = (k, v) => { if (!v) return; const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; dl.append(dt, dd); };
+    linha('Recorte', fmtAno(recorteAtual));
+    if (!p.traduzido && p.nome_fonte) linha('Nome na fonte', p.nome_fonte + ' (ainda sem tradução)');
+    else if (p.nome_fonte && p.nome_fonte !== p.nome) linha('Nome na fonte', p.nome_fonte);
+    if (p.SUBJECTO && p.SUBJECTO !== p.nome_fonte) linha('Sob domínio de', pt(p.SUBJECTO));
+    if (p.PARTOF && p.PARTOF !== p.nome_fonte && p.PARTOF !== p.SUBJECTO) linha('Parte de', pt(p.PARTOF));
+    linha('Fronteira', PREC[p.prec] || 'aproximada');
+    ficha.append(h, dl);
+  });
+
+  // ---------- início ----------
+  fetch('dados/nomes-pt.json').then(r => r.ok ? r.json() : {}).catch(() => ({})).then(n => { NOMES = n; irPara(1500); });
+}
+</script>
+</body>
+</html>

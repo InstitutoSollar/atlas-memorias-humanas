@@ -174,24 +174,25 @@ details:not([open])>summary::after{transform:rotate(-90deg)}
   const fc = f => ({type:'FeatureCollection', features:f});
 
   // ---------- mapa ----------
-  const BASES = {
-    mapa:{tiles:['a', 'b', 'c', 'd'].map(s => `https://${s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}.png`), max:19, credito:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> © <a href="https://carto.com/attributions" target="_blank" rel="noopener">CARTO</a>'},
-    satelite:{tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], max:14, credito:'Sentinel-2 cloudless – s2maps.eu por EOX (dados modificados do Copernicus Sentinel 2016), CC BY 4.0'}
-  };
-  const mapa = new maplibregl.Map({
-    container:'mapa', center:[20, 25], zoom:1.9, minZoom:1, maxZoom:18, renderWorldCopies:true, dragRotate:false, maxPitch:0,
-    style:{version:8, sources:{fundo:{type:'raster', tiles:BASES.mapa.tiles, tileSize:256, maxzoom:BASES.mapa.max, attribution:BASES.mapa.credito}}, layers:[{id:'fundo', type:'raster', source:'fundo'}]}
-  });
+  // Mapa de fundo: OpenFreeMap (gratuito, sem chave, dados do OpenStreetMap). Satélite: Sentinel-2 sem nuvens (aberto).
+  const SAT = {tiles:['https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless_3857/default/g/{z}/{y}/{x}.jpg'], max:14, credito:'Sentinel-2 cloudless – s2maps.eu por EOX (Copernicus Sentinel 2016), CC BY 4.0'};
+  const mapa = new maplibregl.Map({container:'mapa', style:'https://tiles.openfreemap.org/styles/liberty', center:[20, 25], zoom:1.9, minZoom:1, maxZoom:18, renderWorldCopies:true, dragRotate:false, maxPitch:0});
   mapa.touchZoomRotate.disableRotation(); mapa.keyboard.disableRotation();
   mapa.addControl(new maplibregl.ScaleControl({unit:'metric'}), 'bottom-right');
   document.getElementById('mais').onclick = () => mapa.zoomIn();
   document.getElementById('menos').onclick = () => mapa.zoomOut();
+  let ROTULOS;   // primeira camada de nomes do mapa de fundo: nossas camadas ficam abaixo dela
+  mapa.on('load', () => {
+    const st = mapa.getStyle().layers;
+    ROTULOS = (st.find(l => l.type === 'symbol') || {}).id;
+    for (const l of st) if (l.type === 'symbol' && l.layout && l.layout['text-field']) {
+      try { mapa.setLayoutProperty(l.id, 'text-field', ['coalesce', ['get', 'name:pt'], ['get', 'name_int'], ['get', 'name']]); } catch (e) {}
+    }
+    mapa.addSource('sat', {type:'raster', tiles:SAT.tiles, tileSize:256, maxzoom:SAT.max, attribution:SAT.credito});
+    mapa.addLayer({id:'sat', type:'raster', source:'sat', layout:{visibility:'none'}}, ROTULOS);
+  });
   function trocarBase(qual) {
-    const b = BASES[qual];
-    const antes = mapa.getStyle().layers.find(l => l.id !== 'fundo')?.id;
-    mapa.removeLayer('fundo'); mapa.removeSource('fundo');
-    mapa.addSource('fundo', {type:'raster', tiles:b.tiles, tileSize:256, maxzoom:b.max, attribution:b.credito});
-    mapa.addLayer({id:'fundo', type:'raster', source:'fundo'}, antes);
+    if (mapa.getLayer('sat')) mapa.setLayoutProperty('sat', 'visibility', qual === 'satelite' ? 'visible' : 'none');
     document.getElementById('base-mapa').setAttribute('aria-pressed', String(qual === 'mapa'));
     document.getElementById('base-satelite').setAttribute('aria-pressed', String(qual === 'satelite'));
   }
@@ -234,7 +235,7 @@ details:not([open])>summary::after{transform:rotate(-90deg)}
   }
   const corLivre = () => PALETA.find(c => ![...ligadas.values()].includes(c)) || PALETA[ligadas.size % PALETA.length];
   const marcar = (r, cor) => { const l = document.getElementById('ep-' + r); if (!l) return; l.classList.toggle('on', !!cor); if (cor) l.style.setProperty('--cor', cor); l.querySelector('input').checked = !!cor; };
-  const antesDe = r => { const mais = [...ligadas.keys()].filter(x => x > r).sort((a, b) => a - b)[0]; return mais != null && mapa.getLayer('ep-f-' + mais) ? 'ep-f-' + mais : (mapa.getLayer('mud-f') ? 'mud-f' : undefined); };
+  const antesDe = r => { const mais = [...ligadas.keys()].filter(x => x > r).sort((a, b) => a - b)[0]; return mais != null && mapa.getLayer('ep-f-' + mais) ? 'ep-f-' + mais : (mapa.getLayer('mud-f') ? 'mud-f' : ROTULOS); };
 
   async function ligar(r) {
     if (ligadas.has(r)) return;
@@ -244,8 +245,8 @@ details:not([open])>summary::after{transform:rotate(-90deg)}
       if (!ligadas.has(r) || mapa.getSource('ep-' + r)) return;
       mapa.addSource('ep-' + r, {type:'geojson', data:d});
       const antes = antesDe(r);
-      mapa.addLayer({id:'ep-f-' + r, type:'fill', source:'ep-' + r, paint:{'fill-color':cor, 'fill-opacity':0.18}}, antes);
-      mapa.addLayer({id:'ep-l-' + r, type:'line', source:'ep-' + r, paint:{'line-color':cor, 'line-width':1.4, 'line-opacity':0.9}}, antes);
+      mapa.addLayer({id:'ep-f-' + r, type:'fill', source:'ep-' + r, paint:{'fill-color':cor, 'fill-opacity':0.1}}, antes);
+      mapa.addLayer({id:'ep-l-' + r, type:'line', source:'ep-' + r, paint:{'line-color':cor, 'line-width':1.6, 'line-opacity':0.95}}, antes);
       atualizarMudancas();
     } catch (e) { ligadas.delete(r); marcar(r, null); document.getElementById('estado-mud').textContent = 'Não foi possível carregar ' + fmtAno(r) + ' agora.'; }
     finally { ocupado(-1); }
@@ -317,8 +318,8 @@ details:not([open])>summary::after{transform:rotate(-90deg)}
 
   function montarSobreposicoes() {
     mapa.addSource('mud', {type:'geojson', data:fc([])});
-    mapa.addLayer({id:'mud-f', type:'fill', source:'mud', paint:{'fill-color':['get', 'cor'], 'fill-opacity':0.4}});
-    mapa.addLayer({id:'mud-l', type:'line', source:'mud', paint:{'line-color':['get', 'cor'], 'line-width':1.2, 'line-dasharray':[2, 1]}});
+    mapa.addLayer({id:'mud-f', type:'fill', source:'mud', paint:{'fill-color':['get', 'cor'], 'fill-opacity':0.32}}, ROTULOS);
+    mapa.addLayer({id:'mud-l', type:'line', source:'mud', paint:{'line-color':['get', 'cor'], 'line-width':1.2, 'line-dasharray':[2, 1]}}, ROTULOS);
     if (ATL && CUR) {
       const [arcos, portos] = dadosAtlantico();
       const add = (id, data) => mapa.addSource(id, {type:'geojson', data});
@@ -425,7 +426,7 @@ details:not([open])>summary::after{transform:rotate(-90deg)}
     if (a) document.getElementById('nota-atl').textContent = `A base registra ${fmtN(a.total_registrado)} pessoas com número de chegada conhecido; ${fmtN(a.sem_origem_conhecida)} delas sem porto africano registrado. As estimativas totais são de 12,5 milhões embarcadas e 10,7 milhões desembarcadas: a diferença é lacuna documental.`;
     if (c) { const ul = document.getElementById('contexto-hoje'); for (const t of c.atuais_mundo.contexto.concat([c.atuais_brasil.nacional])) { const li = document.createElement('li'); li.textContent = t; ul.append(li); } }
     const comecar = () => { montarSobreposicoes(); [1500, 1800, 2010].forEach(ligar); };
-    if (mapa.loaded()) comecar(); else mapa.once('load', comecar);
+    if (ROTULOS !== undefined || (mapa.loaded() && mapa.getLayer('sat'))) comecar(); else mapa.once('idle', comecar);
   });
 }
 </script>
